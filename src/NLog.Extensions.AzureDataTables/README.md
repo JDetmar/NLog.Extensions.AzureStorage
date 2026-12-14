@@ -37,7 +37,7 @@ _tableName_ - Azure table name. [Layout](https://github.com/NLog/NLog/wiki/Layou
 
 _rowKey_ - Azure Table RowKey. [Layout](https://github.com/NLog/NLog/wiki/Layouts). Default = "InverseTicks_${guid}"
 
-_partitionKey_ - Azure PartitionKey. [Layout](https://github.com/NLog/NLog/wiki/Layouts). Default = `${logger}`
+_partitionKey_ - Azure PartitionKey. [Layout](https://github.com/NLog/NLog/wiki/Layouts). Default = "InverseTicksRoundedToHours"
 
 _logTimeStampFormat_ - Default Log TimeStamp is set to 'O' for [Round-trip](https://docs.microsoft.com/en-us/dotnet/standard/base-types/standard-date-and-time-format-strings#the-round-trip-o-o-format-specifier) format if not specified.
 
@@ -125,11 +125,11 @@ _retryCount_ - How many attempts to retry the same Task, before it is aborted (D
 
 There are restrictions for how big column values can be:
 
-- PartitionKey has max limit of 1024 characters
-- RowKey has max limit of 1024 characters
+- PartitionKey has max limit of 512 characters (Azure documents 1 KiB, measured in UTF-16)
+- RowKey has max limit of 512 characters (Azure documents 1 KiB, measured in UTF-16)
 - Column string-Values has max limit of 32.768 characters
 
-When breaking these limits, then [Azure Table Service](https://learn.microsoft.com/en-us/rest/api/storageservices/understanding-the-table-service-data-model) will discard the data, so NLog AzureDataTables will automatically truncate if needed.
+When breaking these limits, then [Azure Table Service](https://learn.microsoft.com/en-us/rest/api/storageservices/understanding-the-table-service-data-model) will discard the data, so NLog AzureDataTables will automatically truncate if needed. PartitionKey and RowKey also cannot contain `/`, `\`, `#`, `?` or control characters, so these are replaced with `_`.
 
 ## Azure ConnectionString
 

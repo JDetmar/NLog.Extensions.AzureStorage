@@ -18,6 +18,7 @@ namespace NLog.Extensions.AzureTableStorage.Tests
             var queueStorageTarget = new DataTablesTarget(cloudTableService);
             queueStorageTarget.ConnectionString = "${var:ConnectionString}";
             queueStorageTarget.TableName = "${logger}";
+            queueStorageTarget.PartitionKey = "${logger}";
             queueStorageTarget.Layout = "${message}";
             logConfig.AddRuleForAllLevels(queueStorageTarget);
             logFactory.Configuration = logConfig;
@@ -50,6 +51,29 @@ namespace NLog.Extensions.AzureTableStorage.Tests
             Assert.Equal(2, cloudTableService.BatchExecuted.Count);   // Two partitions
             Assert.Equal(50, cloudTableService.PeekLastAdded("Test1").Count());
             Assert.Equal(50, cloudTableService.PeekLastAdded("Test2").Count());
+        }
+
+        [Fact]
+        public void SameTableSharesSinglePartitionKeyTest()
+        {
+            var logFactory = new LogFactory();
+            var logConfig = new Config.LoggingConfiguration(logFactory);
+            var cloudTableService = new CloudTableServiceMock();
+            var target = new DataTablesTarget(cloudTableService);
+            target.ConnectionString = nameof(DataTablesTargetTests);
+            target.TableName = "Logs";
+            target.Layout = "${message}";
+            logConfig.AddRuleForAllLevels(target);
+            logFactory.Configuration = logConfig;
+            for (int i = 0; i < 50; ++i)
+            {
+                logFactory.GetLogger("Test1").Info("Hello");
+                logFactory.GetLogger("Test2").Debug("Goodbye");
+            }
+            logFactory.Flush();
+            var entities = cloudTableService.PeekLastAdded("Logs").ToList();
+            Assert.Equal(100, entities.Count);
+            Assert.Single(entities.Select(e => e.PartitionKey).Distinct());
         }
 
         [Fact]
