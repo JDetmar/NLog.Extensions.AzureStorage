@@ -28,9 +28,7 @@ namespace NLog.Targets
         private string _machineName;
         private readonly AzureStorageNameCache _containerNameCache = new AzureStorageNameCache();
         private readonly Func<string, string> _checkAndRepairTableNameDelegate;
-
-        //Delegates for bucket sorting
-        private SortHelpers.KeySelector<LogEventInfo, TablePartitionKey> _getTablePartitionNameDelegate;
+        private readonly SortHelpers.KeySelector<LogEventInfo, TablePartitionKey> _getTablePartitionNameDelegate;
 
         struct TablePartitionKey : IEquatable<TablePartitionKey>
         {
@@ -183,10 +181,20 @@ namespace NLog.Targets
         public Layout TableName { get; set; }
 
         /// <summary>
-        /// Gets or sets the partition key for table entries. Defaults to "${logger}".
+        /// Gets or sets the partition key for table entries. Defaults to empty, which uses the log timestamp rounded to the hour (inverse ticks).
         /// </summary>
-        [RequiredParameter]
-        public Layout PartitionKey { get; set; } = "${logger}";
+        /// <remarks>
+        /// LogEvents in a write-batch are grouped by table name and rendered PartitionKey, as Azure requires the same PartitionKey
+        /// within a transaction.
+        /// <para>
+        /// Unspecified / Empty PartitionKey will fallback to using the logevent timestamp rounded to the hour (inverse ticks)
+        /// as PartitionKey to reduce the number of storage requests.
+        /// </para>
+        /// <para>
+        /// The rendered value has forbidden characters (/ \ # ? and control characters) replaced with '_', and is truncated to 512 characters.
+        /// </para>
+        /// </remarks>
+        public Layout PartitionKey { get; set; }
 
         /// <summary>
         /// Gets or sets the row key for table entries.
@@ -214,10 +222,16 @@ namespace NLog.Targets
             BatchSize = 100;
             RetryDelayMilliseconds = 100;
 
-            RowKey = Layout.FromMethod(l => string.Concat((DateTime.MaxValue.Ticks - l.TimeStamp.Ticks).ToString("d19"), "__", Guid.NewGuid().ToString()), LayoutRenderOptions.ThreadAgnostic);
+            RowKey = Layout.FromMethod(l =>
+            {
+                var timestamp = l.TimeStamp.ToUniversalTime();
+                var reverseTicks = DateTime.MaxValue.Ticks - timestamp.Ticks;
+                return $"{reverseTicks:D19}__{Guid.NewGuid():D}";
+            }, LayoutRenderOptions.ThreadAgnostic);
 
             _cloudTableService = cloudTableService;
             _checkAndRepairTableNameDelegate = CheckAndRepairTableNamingRules;
+            _getTablePartitionNameDelegate = logEvent => new TablePartitionKey(RenderLogEvent(TableName, logEvent), RenderLogEvent(PartitionKey, logEvent));
         }
 
         /// <summary>
@@ -309,18 +323,10 @@ namespace NLog.Targets
         /// <param name="cancellationToken">Token to cancel the asynchronous operation.</param>
         protected override Task WriteAsyncTask(IList<LogEventInfo> logEvents, CancellationToken cancellationToken)
         {
-            //must sort into containers and then into the blobs for the container
-            // Sanitize the PartitionKey at render time (not just when building the entity) so events
-            // whose keys differ only by a forbidden char (e.g. "a/b" vs "a#b") bucket together into a
-            // single transaction, instead of splitting across batches that all target the same
-            // sanitized partition.
-            if (_getTablePartitionNameDelegate == null)
-                _getTablePartitionNameDelegate = logEvent => new TablePartitionKey(RenderLogEvent(TableName, logEvent), SanitizeKey(RenderLogEvent(PartitionKey, logEvent)));
-
             if (logEvents.Count == 1)
             {
                 var tableName = RenderLogEvent(TableName, logEvents[0]);
-                var partitionKey = SanitizeKey(RenderLogEvent(PartitionKey, logEvents[0]));
+                var partitionKey = ResolvePartitionKey(RenderLogEvent(PartitionKey, logEvents[0]), logEvents[0]);
 
                 try
                 {
@@ -341,7 +347,7 @@ namespace NLog.Targets
             foreach (var partitionBucket in partitionBuckets)
             {
                 var tableName = partitionBucket.Key.TableName;
-                var partitionKey = partitionBucket.Key.PartitionKey;
+                var partitionKey = ResolvePartitionKey(partitionBucket.Key.PartitionKey, partitionBucket.Value[0]);
                 var bucketSize = partitionBucket.Value.Count;
 
                 try
@@ -381,6 +387,18 @@ namespace NLog.Targets
             }
 
             return multipleTasks?.Count > 0 ? Task.WhenAll(multipleTasks) : Task.CompletedTask;
+        }
+
+        private static string ResolvePartitionKey(string partitionKey, LogEventInfo firstEvent)
+        {
+            partitionKey = SanitizeKey(partitionKey);
+            if (!string.IsNullOrEmpty(partitionKey))
+                return partitionKey;
+
+            var timestamp = firstEvent.TimeStamp.ToUniversalTime();
+            var interval = TimeSpan.FromHours(1);
+            var roundedTicks = timestamp.Ticks - (timestamp.Ticks % interval.Ticks);
+            return (DateTime.MaxValue.Ticks - roundedTicks).ToString("D19");
         }
 
         private async Task WriteMultipleBatchesAsync(IEnumerable<IEnumerable<TableTransactionAction>> batchCollection, string tableName, CancellationToken cancellationToken)
@@ -474,8 +492,8 @@ namespace NLog.Targets
 
         private ITableEntity CreateTableEntity(LogEventInfo logEvent, string partitionKey)
         {
-            // partitionKey is already sanitized by the caller, so the partition bucket key matches the
-            // written entity key. Only the rowKey is rendered (and sanitized) here.
+            // partitionKey is already rendered (once per table bucket) and sanitized by the caller.
+            // Only the rowKey is rendered (and sanitized) here.
             //
             // Residual: SanitizeKey is lossy (char replacement and over-512-char truncation), so two
             // distinct rowKeys within one batch can collapse to the same value (e.g. "id/1" and "id#1"
