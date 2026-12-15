@@ -181,20 +181,12 @@ namespace NLog.Targets
         public Layout TableName { get; set; }
 
         /// <summary>
-        /// Gets or sets the partition key for table entries. Defaults to empty, which uses the log timestamp rounded to the hour (inverse ticks).
+        /// Gets or sets the partition key for table entries.
         /// </summary>
         /// <remarks>
-        /// LogEvents in a write-batch are grouped by table name and rendered PartitionKey, as Azure requires the same PartitionKey
-        /// within a transaction.
-        /// <para>
-        /// Unspecified / Empty PartitionKey will fallback to using the logevent timestamp rounded to the hour (inverse ticks)
-        /// as PartitionKey to reduce the number of storage requests.
-        /// </para>
-        /// <para>
-        /// The rendered value has forbidden characters (/ \ # ? and control characters) replaced with '_', and is truncated to 512 characters.
-        /// </para>
+        /// Default: ${date:universalTime=true:format=yyyyMMdd-HH}
         /// </remarks>
-        public Layout PartitionKey { get; set; }
+        public Layout PartitionKey { get; set; } = "${date:universalTime=true:format=yyyyMMdd-HH}";
 
         /// <summary>
         /// Gets or sets the row key for table entries.
@@ -326,7 +318,7 @@ namespace NLog.Targets
             if (logEvents.Count == 1)
             {
                 var tableName = RenderLogEvent(TableName, logEvents[0]);
-                var partitionKey = ResolvePartitionKey(RenderLogEvent(PartitionKey, logEvents[0]), logEvents[0]);
+                var partitionKey = SanitizeKey(RenderLogEvent(PartitionKey, logEvents[0]));
 
                 try
                 {
@@ -347,7 +339,7 @@ namespace NLog.Targets
             foreach (var partitionBucket in partitionBuckets)
             {
                 var tableName = partitionBucket.Key.TableName;
-                var partitionKey = ResolvePartitionKey(partitionBucket.Key.PartitionKey, partitionBucket.Value[0]);
+                var partitionKey = SanitizeKey(partitionBucket.Key.PartitionKey);
                 var bucketSize = partitionBucket.Value.Count;
 
                 try
@@ -387,18 +379,6 @@ namespace NLog.Targets
             }
 
             return multipleTasks?.Count > 0 ? Task.WhenAll(multipleTasks) : Task.CompletedTask;
-        }
-
-        private static string ResolvePartitionKey(string partitionKey, LogEventInfo firstEvent)
-        {
-            partitionKey = SanitizeKey(partitionKey);
-            if (!string.IsNullOrEmpty(partitionKey))
-                return partitionKey;
-
-            var timestamp = firstEvent.TimeStamp.ToUniversalTime();
-            var interval = TimeSpan.FromHours(1);
-            var roundedTicks = timestamp.Ticks - (timestamp.Ticks % interval.Ticks);
-            return (DateTime.MaxValue.Ticks - roundedTicks).ToString("D19");
         }
 
         private async Task WriteMultipleBatchesAsync(IEnumerable<IEnumerable<TableTransactionAction>> batchCollection, string tableName, CancellationToken cancellationToken)
