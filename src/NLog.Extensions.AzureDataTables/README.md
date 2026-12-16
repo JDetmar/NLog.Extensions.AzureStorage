@@ -37,7 +37,7 @@ _tableName_ - Azure table name. [Layout](https://github.com/NLog/NLog/wiki/Layou
 
 _rowKey_ - Azure Table RowKey. [Layout](https://github.com/NLog/NLog/wiki/Layouts). Default = "InverseTicks_${guid}", where InverseTicks is based on the log timestamp in UTC.
 
-_partitionKey_ - Azure PartitionKey. [Layout](https://github.com/NLog/NLog/wiki/Layouts). Default = empty, which falls back to the inverse ticks of the log timestamp (UTC) rounded down to the hour. Set to `${logger}` for the behavior before 4.8.0.
+_partitionKey_ - Azure PartitionKey. [Layout](https://github.com/NLog/NLog/wiki/Layouts). Default = `${date:universalTime=true:format=yyyyMMdd-HH}`. Set to `${logger}` for the behavior before ver. 4.8.0.
 
 _logTimeStampFormat_ - Default Log TimeStamp is set to 'O' for [Round-trip](https://docs.microsoft.com/en-us/dotnet/standard/base-types/standard-date-and-time-format-strings#the-round-trip-o-o-format-specifier) format if not specified.
 
