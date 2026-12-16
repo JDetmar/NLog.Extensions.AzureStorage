@@ -9,7 +9,7 @@
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
 
-    <Version>4.8.0</Version>
+    <Version>4.9.0</Version>
 
     <Description>NLog DataTablesTarget for writing to Azure Tables in Azure storage accounts or Azure Cosmos DB table API</Description>
     <Authors>jdetmar</Authors>
@@ -23,8 +23,9 @@
     <RepositoryUrl>https://github.com/JDetmar/NLog.Extensions.AzureStorage.git</RepositoryUrl>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReleaseNotes>
-- Changed: the default PartitionKey is now the log timestamp rounded down to the hour (UTC, inverse ticks) instead of ${logger}, so a write-batch goes to Azure in fewer requests. Existing tables will get new rows under the new partitions; set partitionKey="${logger}" to keep the old behavior (#221, @snakefoot)
+- Changed: the default PartitionKey is now `${date:universalTime=true:format=yyyyMMdd-HH}` (human-readable UTC hour), replacing the unlisted 4.8.0 inverse-ticks default and the pre-4.8.0 `${logger}` default so a write-batch goes to Azure in fewer requests (#221, #224, @snakefoot). Note: partitions sort chronologically ascending while RowKey sorts newest-first within each hour, so unfiltered top-N queries start at the oldest hour (filter by PartitionKey for recent logs) and multi-hour range queries have mixed ordering across hour boundaries. Set partitionKey="${logger}" to keep pre-4.8.0 partitions.
 - Changed: the default RowKey is now based on the UTC timestamp, so its inverse-ticks value no longer depends on the server's time zone (#221, @snakefoot)
+- Fixed: sanitize PartitionKey before bucket-sorting so custom keys that collide after sanitization coalesce into a single transaction, and restored [RequiredParameter] on PartitionKey
 
 Docs: https://github.com/JDetmar/NLog.Extensions.AzureStorage/blob/master/src/NLog.Extensions.AzureDataTables/README.md
     </PackageReleaseNotes>
