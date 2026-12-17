@@ -181,11 +181,16 @@ namespace NLog.Targets
         public Layout TableName { get; set; }
 
         /// <summary>
-        /// Gets or sets the partition key for table entries.
+        /// Gets or sets the partition key for table entries. Defaults to "${date:universalTime=true:format=yyyyMMdd-HH}".
         /// </summary>
         /// <remarks>
-        /// Default: ${date:universalTime=true:format=yyyyMMdd-HH}
+        /// LogEvents in a write-batch are grouped by table name and rendered PartitionKey, as Azure requires the same PartitionKey
+        /// within a transaction.
+        /// <para>
+        /// The rendered value has forbidden characters (/ \ # ? and control characters) replaced with '_', and is truncated to 512 characters.
+        /// </para>
         /// </remarks>
+        [RequiredParameter]
         public Layout PartitionKey { get; set; } = "${date:universalTime=true:format=yyyyMMdd-HH}";
 
         /// <summary>
@@ -223,7 +228,11 @@ namespace NLog.Targets
 
             _cloudTableService = cloudTableService;
             _checkAndRepairTableNameDelegate = CheckAndRepairTableNamingRules;
-            _getTablePartitionNameDelegate = logEvent => new TablePartitionKey(RenderLogEvent(TableName, logEvent), RenderLogEvent(PartitionKey, logEvent));
+            // Sanitize the PartitionKey at render time (not just when building the entity) so events
+            // whose keys differ only by a forbidden char (e.g. "a/b" vs "a#b") or share a 512-char
+            // prefix bucket together into a single transaction, instead of splitting across concurrent
+            // batches that all target the same sanitized partition.
+            _getTablePartitionNameDelegate = logEvent => new TablePartitionKey(RenderLogEvent(TableName, logEvent), SanitizeKey(RenderLogEvent(PartitionKey, logEvent)));
         }
 
         /// <summary>
@@ -339,7 +348,7 @@ namespace NLog.Targets
             foreach (var partitionBucket in partitionBuckets)
             {
                 var tableName = partitionBucket.Key.TableName;
-                var partitionKey = SanitizeKey(partitionBucket.Key.PartitionKey);
+                var partitionKey = partitionBucket.Key.PartitionKey;
                 var bucketSize = partitionBucket.Value.Count;
 
                 try

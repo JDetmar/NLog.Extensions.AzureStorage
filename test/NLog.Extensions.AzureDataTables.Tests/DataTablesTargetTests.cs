@@ -63,17 +63,46 @@ namespace NLog.Extensions.AzureTableStorage.Tests
             target.ConnectionString = nameof(DataTablesTargetTests);
             target.TableName = "Logs";
             target.Layout = "${message}";
+            target.TaskDelayMilliseconds = 60_000;  // drain deterministically on Flush()
             logConfig.AddRuleForAllLevels(target);
             logFactory.Configuration = logConfig;
+            var fixedUtc = new DateTime(2026, 12, 15, 21, 30, 0, DateTimeKind.Utc);
+            var logger1 = logFactory.GetLogger("Test1");
+            var logger2 = logFactory.GetLogger("Test2");
             for (int i = 0; i < 50; ++i)
             {
-                logFactory.GetLogger("Test1").Info("Hello");
-                logFactory.GetLogger("Test2").Debug("Goodbye");
+                logger1.Log(new LogEventInfo(LogLevel.Info, "Test1", "Hello") { TimeStamp = fixedUtc });
+                logger2.Log(new LogEventInfo(LogLevel.Debug, "Test2", "Goodbye") { TimeStamp = fixedUtc });
             }
             logFactory.Flush();
             var entities = cloudTableService.PeekLastAdded("Logs").ToList();
             Assert.Equal(100, entities.Count);
-            Assert.Single(entities.Select(e => e.PartitionKey).Distinct());
+            Assert.Equal("20261215-21", Assert.Single(entities.Select(e => e.PartitionKey).Distinct()));
+        }
+
+        [Fact]
+        public void DefaultPartitionKeySplitsAcrossUtcHoursTest()
+        {
+            var logFactory = new LogFactory();
+            var logConfig = new Config.LoggingConfiguration(logFactory);
+            var cloudTableService = new CloudTableServiceMock();
+            var target = new DataTablesTarget(cloudTableService);
+            target.ConnectionString = nameof(DataTablesTargetTests);
+            target.TableName = "Logs";
+            target.Layout = "${message}";
+            target.TaskDelayMilliseconds = 60_000;  // deliver both events in a single batch call
+            logConfig.AddRuleForAllLevels(target);
+            logFactory.Configuration = logConfig;
+
+            var logger = logFactory.GetLogger("Test");
+            logger.Log(new LogEventInfo(LogLevel.Info, "Test", "before") { TimeStamp = new DateTime(2026, 12, 15, 21, 59, 59, DateTimeKind.Utc) });
+            logger.Log(new LogEventInfo(LogLevel.Info, "Test", "after") { TimeStamp = new DateTime(2026, 12, 15, 22, 0, 0, DateTimeKind.Utc) });
+            logFactory.Flush();
+
+            var batches = cloudTableService.GetBatches("Logs");
+            Assert.Equal(2, batches.Count);
+            var partitionKeys = batches.Select(b => Assert.Single(b).PartitionKey).OrderBy(k => k).ToList();
+            Assert.Equal(new[] { "20261215-21", "20261215-22" }, partitionKeys);
         }
 
         [Fact]

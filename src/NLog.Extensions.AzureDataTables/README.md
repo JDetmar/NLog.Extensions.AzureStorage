@@ -19,7 +19,6 @@ Supports both Azure Storage Tables and CosmosDB Tables.
           layout="Layout"
           connectionString="String"
           tableName="Layout"
-          partitionKey="${logger}"
           logTimeStampFormat="O" />
 </targets>
 ```
@@ -37,7 +36,7 @@ _tableName_ - Azure table name. [Layout](https://github.com/NLog/NLog/wiki/Layou
 
 _rowKey_ - Azure Table RowKey. [Layout](https://github.com/NLog/NLog/wiki/Layouts). Default = "InverseTicks_${guid}", where InverseTicks is based on the log timestamp in UTC.
 
-_partitionKey_ - Azure PartitionKey. [Layout](https://github.com/NLog/NLog/wiki/Layouts). Default = `${date:universalTime=true:format=yyyyMMdd-HH}`. Set to `${logger}` for the behavior before ver. 4.8.0.
+_partitionKey_ - Azure PartitionKey. [Layout](https://github.com/NLog/NLog/wiki/Layouts). Default = `${date:universalTime=true:format=yyyyMMdd-HH}`. Partitions sort chronologically ascending while `RowKey` sorts newest-first within each hour (filter by `PartitionKey`, e.g. `PartitionKey eq '20261215-21'`, when browsing recent logs in Azure Storage Explorer). For high-volume or multi-instance deployments, consider sharding such as `${machinename}_${date:universalTime=true:format=yyyyMMdd-HH}`. Set to `${logger}` for the behavior before 4.8.0 (the unlisted 4.8.0 release used hourly inverse ticks).
 
 _logTimeStampFormat_ - Default Log TimeStamp is set to 'O' for [Round-trip](https://docs.microsoft.com/en-us/dotnet/standard/base-types/standard-date-and-time-format-strings#the-round-trip-o-o-format-specifier) format if not specified.
 
