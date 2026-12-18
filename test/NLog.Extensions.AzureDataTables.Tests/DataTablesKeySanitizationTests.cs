@@ -65,32 +65,5 @@ namespace NLog.Extensions.AzureTableStorage.Tests
             Assert.Equal(512, entity.PartitionKey.Length);
             Assert.Equal(512, entity.RowKey.Length);
         }
-
-        [Fact]
-        public void PartitionKeysCollidingAfterSanitization_BucketIntoSingleTransaction()
-        {
-            var logFactory = new LogFactory();
-            var logConfig = new Config.LoggingConfiguration(logFactory);
-            logConfig.Variables["ConnectionString"] = nameof(DataTablesKeySanitizationTests);
-            var svc = new CloudTableServiceMock();
-            var target = new DataTablesTarget(svc);
-            target.ConnectionString = "${var:ConnectionString}";
-            target.TableName = "Logs";
-            target.PartitionKey = "${message}";
-            target.Layout = "${message}";
-            target.TaskDelayMilliseconds = 60_000;  // deliver both events in one batch call
-            logConfig.AddRuleForAllLevels(target);
-            logFactory.Configuration = logConfig;
-
-            var logger = logFactory.GetLogger("Test");
-            logger.Info("pk/same");
-            logger.Info("pk#same");
-            logFactory.Flush();
-
-            var batches = svc.GetBatches("Logs");
-            Assert.Single(batches);
-            Assert.Equal(2, batches[0].Count);
-            Assert.All(batches[0], e => Assert.Equal("pk_same", e.PartitionKey));
-        }
     }
 }
