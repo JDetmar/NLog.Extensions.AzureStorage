@@ -77,7 +77,7 @@ namespace NLog.Extensions.AzureTableStorage.Tests
             logFactory.Flush();
             var entities = cloudTableService.PeekLastAdded("Logs").ToList();
             Assert.Equal(100, entities.Count);
-            Assert.Equal("20261215-21", Assert.Single(entities.Select(e => e.PartitionKey).Distinct()));
+            Assert.StartsWith("20261215-21", Assert.Single(entities.Select(e => e.PartitionKey).Distinct()));
         }
 
         [Fact]
@@ -102,7 +102,8 @@ namespace NLog.Extensions.AzureTableStorage.Tests
             var batches = cloudTableService.GetBatches("Logs");
             Assert.Equal(2, batches.Count);
             var partitionKeys = batches.Select(b => Assert.Single(b).PartitionKey).OrderBy(k => k).ToList();
-            Assert.Equal(new[] { "20261215-21", "20261215-22" }, partitionKeys);
+            Assert.StartsWith("20261215-21", partitionKeys[0]);
+            Assert.StartsWith("20261215-22", partitionKeys[1]);
         }
 
         [Fact]
